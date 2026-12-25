@@ -1,0 +1,77 @@
+name: 打包 macOS 应用
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple Silicon (M1/M2/M3/M4)
+            arch: arm64
+          - runner: macos-15-intel  # Intel Mac
+            arch: x86_64
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+          python -c "import PyQt5.QtCore as c; print('PyQt5', c.PYQT_VERSION_STR)"
+
+      - name: PyInstaller 打包 .app
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed \
+            --target-architecture ${{ matrix.arch }} \
+            --osx-bundle-identifier com.local.phonefilter \
+            --name "手机号过滤器" \
+            --distpath dist --workpath build \
+            phone_filter.py
+
+      - name: 自检（Qt 环境 + 过滤逻辑）
+        run: |
+          "dist/手机号过滤器.app/Contents/MacOS/手机号过滤器" --selftest
+          cat selftest_result.txt
+          grep -q "FILTER_OK" selftest_result.txt
+
+      - name: ad-hoc 签名
+        run: |
+          codesign --force --deep --sign - "dist/手机号过滤器.app"
+
+      - name: 生成分发包（zip + dmg）
+        run: |
+          ditto -c -k --keepParent "dist/手机号过滤器.app" \
+            "手机号过滤器_macOS_${{ matrix.arch }}.app.zip"
+          hdiutil create -volname "手机号过滤器" \
+            -srcfolder "dist/手机号过滤器.app" \
+            -ov -format UDZO "手机号过滤器_macOS_${{ matrix.arch }}.dmg"
+          ls -lh 手机号过滤器_macOS_*
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-filter-macos-${{ matrix.arch }}
+          path: |
+            手机号过滤器_macOS_${{ matrix.arch }}.app.zip
+            手机号过滤器_macOS_${{ matrix.arch }}.dmg
+          if-no-files-found: error
