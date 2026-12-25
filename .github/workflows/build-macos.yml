@@ -42,33 +42,32 @@ jobs:
       - name: 修正 framework Python 的 Qt 插件路径
         run: |
           python - <<'PY'
-          import os
-          from PyQt5.QtCore import QLibraryInfo, QCoreApplication
+          import os, sys
           import PyQt5.QtCore as qc
-          QCoreApplication([])
           pyqt5_dir = os.path.dirname(os.path.abspath(qc.__file__))
           real_qt5 = os.path.join(pyqt5_dir, 'Qt5')
-          mapping = {
-              'PluginsPath': 'plugins',
-              'TranslationsPath': 'translations',
-              'QmlImportsPath': 'qml',
-          }
-          for key, sub in mapping.items():
-              enum = getattr(QLibraryInfo, key, None)
-              if enum is None:
-                  continue
-              expected = QLibraryInfo.location(enum)
-              real = os.path.join(real_qt5, sub)
-              if not os.path.isdir(expected) and os.path.isdir(real):
-                  os.makedirs(os.path.dirname(expected), exist_ok=True)
-                  os.symlink(real, expected)
-                  print('linked:', expected, '->', real)
+          app_contents = os.path.join(sys.base_prefix, 'Resources', 'Python.app', 'Contents')
+          # 治本：qt.conf 让隔离子进程的 QLibraryInfo 指向真实 Qt5 目录
+          res_dir = os.path.join(app_contents, 'Resources')
+          os.makedirs(res_dir, exist_ok=True)
+          qt_conf = os.path.join(res_dir, 'qt.conf')
+          with open(qt_conf, 'w', encoding='utf-8') as f:
+              f.write('[Paths]\nPrefix = %s\n' % real_qt5)
+          print('qt.conf:', qt_conf, '->', real_qt5)
+          # 兜底：PyInstaller 期望的插件目录若不存在则软链到真实目录
+          for sub in ('plugins', 'translations', 'qml'):
+              dst = os.path.join(app_contents, sub)
+              src = os.path.join(real_qt5, sub)
+              if os.path.isdir(src) and not os.path.exists(dst):
+                  os.symlink(src, dst)
+                  print('linked:', dst, '->', src)
           PY
 
       - name: PyInstaller 打包 .app
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed \
             --target-architecture ${{ matrix.arch }} \
+            --hidden-import=pkgutil \
             --osx-bundle-identifier com.local.phonefilter \
             --name "手机号过滤器" \
             --distpath dist --workpath build \
