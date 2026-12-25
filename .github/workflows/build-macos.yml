@@ -39,6 +39,32 @@ jobs:
           python -m pip install pyinstaller
           python -c "import PyQt5.QtCore as c; print('PyQt5', c.PYQT_VERSION_STR)"
 
+      - name: 修正 framework Python 的 Qt 插件路径
+        run: |
+          python - <<'PY'
+          import os
+          from PyQt5.QtCore import QLibraryInfo, QCoreApplication
+          import PyQt5.QtCore as qc
+          QCoreApplication([])
+          pyqt5_dir = os.path.dirname(os.path.abspath(qc.__file__))
+          real_qt5 = os.path.join(pyqt5_dir, 'Qt5')
+          mapping = {
+              'PluginsPath': 'plugins',
+              'TranslationsPath': 'translations',
+              'QmlImportsPath': 'qml',
+          }
+          for key, sub in mapping.items():
+              enum = getattr(QLibraryInfo, key, None)
+              if enum is None:
+                  continue
+              expected = QLibraryInfo.location(enum)
+              real = os.path.join(real_qt5, sub)
+              if not os.path.isdir(expected) and os.path.isdir(real):
+                  os.makedirs(os.path.dirname(expected), exist_ok=True)
+                  os.symlink(real, expected)
+                  print('linked:', expected, '->', real)
+          PY
+
       - name: PyInstaller 打包 .app
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed \
