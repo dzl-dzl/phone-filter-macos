@@ -68,10 +68,25 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --windowed \
             --target-architecture ${{ matrix.arch }} \
             --hidden-import=pkgutil \
+            --collect-all PyQt5 \
             --osx-bundle-identifier com.local.phonefilter \
             --name "手机号过滤器" \
             --distpath dist --workpath build \
             phone_filter.py
+
+      - name: 配置 .app 内 Qt 插件路径
+        run: |
+          APP="dist/手机号过滤器.app"
+          # 确保 Qt 在 bundle 内能找到 cocoa 平台插件
+          cat > "$APP/Contents/Resources/qt.conf" <<'EOF'
+          [Paths]
+          Prefix = .
+          Plugins = PyQt5/Qt5/plugins
+          EOF
+          echo "--- qt.conf ---"
+          cat "$APP/Contents/Resources/qt.conf"
+          echo "--- cocoa plugin ---"
+          find "$APP" -iname "*cocoa*" -o -iname "qt.conf" | head -20
 
       - name: 自检（Qt 环境 + 过滤逻辑）
         run: |
